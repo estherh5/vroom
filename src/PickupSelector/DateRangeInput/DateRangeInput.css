@@ -79,9 +79,13 @@
 /* On a phone the calendar is a bottom sheet over a dimmed page, so the whole
    month sits in reach of a thumb instead of hanging off the date bar. */
 @media (max-width: 620px) {
+  /* Both follow the screen's real bottom when iOS WebKit leaves the viewports out
+     of step (components/ViewportPin.tsx sets --vv-gap): through `bottom`, not a
+     transform, which would make the sheet a containing block for fixed children. */
   .date-range-scrim {
     position: fixed;
     inset: 0;
+    bottom: calc(0px - var(--vv-gap, 0px));
     /* Over Bootstrap's fixed-top header (1030) and the fleet menu (1041). */
     z-index: 1042;
     background-color: rgba(0, 0, 0, 0.4);
@@ -91,7 +95,7 @@
     position: fixed;
     top: auto;
     right: 0;
-    bottom: 0;
+    bottom: calc(0px - var(--vv-gap, 0px));
     left: 0;
     width: auto;
     max-width: none;

@@ -6,6 +6,7 @@ import { createBooking, searchCars } from "./api";
 import BookingConfirm from "./BookingConfirm/BookingConfirm";
 import CarTable from "./CarTable/CarTable";
 import { FleetMenu } from "./components/FleetMenu";
+import ViewportPin from "./components/ViewportPin";
 import { getFleetApps, shapeFleet } from "./lib/fleet";
 import { readTrip, writeTrip } from "./lib/tripUrl";
 import PageHeader from "./PageHeader/PageHeader";
@@ -315,6 +316,7 @@ export default function App() {
 
   return (
     <div className="container-fluid p-0">
+      <ViewportPin />
       <PageHeader
         buttons={headerButtons}
         onSelectButton={goToStep}
