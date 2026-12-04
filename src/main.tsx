@@ -4,6 +4,7 @@ import "./index.css";
 
 import App from "./App";
 import { FlareBoundary } from "./components/FlareBoundary";
+import { cutAddressQueries } from "./lib/flare";
 import { FleetFooter } from "./components/FleetFooter";
 
 const root = document.getElementById("root");
@@ -74,8 +75,9 @@ if (footer) {
       buffer.push({
         kind: "client",
         name: name || "Error",
-        message: message || "Unknown error",
-        stack,
+        // A rejection's reason can be any value, so neither is sure to be a string.
+        message: (typeof message === "string" && cutAddressQueries(message)) || "Unknown error",
+        stack: typeof stack === "string" ? cutAddressQueries(stack) : null,
         url: window.location.pathname,
         release,
         environment: "production",

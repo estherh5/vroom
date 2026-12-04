@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { boundContext, buildPayload, errorDetail } from "./flare";
+import { boundContext, buildPayload, cutAddressQueries, errorDetail } from "./flare";
 
 /**
  * WHAT AN ERROR CARRIES ON ITSELF HAS TO REACH FLARE.
@@ -154,5 +154,25 @@ describe("a per-tab session id rides on the payload", () => {
     const p = buildPayload(new Error("boom"));
     expect(p.sessionId).toBeNull();
     expect(p.message).toBe("boom");
+  });
+});
+
+describe("an address in a report carries no query", () => {
+  const page = "https://app.test/add";
+  const query = "?title=knee%20pain#private";
+
+  it("cuts message, stack and cause, and a frame keeps its line and column", () => {
+    const err = Object.assign(new Error(`load failed ${page}${query}`), { cause: new Error(`GET ${page}${query} 500`) });
+    err.stack = `Error: boom\n    at save (${page}${query}:12:5)\nsave@${page}${query}:3:4`;
+    const p = buildPayload(err, { kind: "client" });
+    expect(p.message).toBe(`load failed ${page}`);
+    expect(p.stack).toBe(`Error: boom\n    at save (${page}:12:5)\nsave@${page}:3:4`);
+    expect(p.context).toEqual({ _cause: [{ name: "Error", message: `GET ${page} 500` }] });
+  });
+
+  it("leaves a message with no address query alone", () => {
+    for (const m of ["evaluating 'e.foo?.bar'", "Is it at /settings? Try again", "visit https://react.dev/errors/418?args[]=text&args[]= for more"]) {
+      expect(cutAddressQueries(m)).toBe(m);
+    }
   });
 });

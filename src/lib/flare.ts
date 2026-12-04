@@ -67,6 +67,31 @@ export type FlarePayload = {
 };
 
 /**
+ * Same rule as flare/reporters/next/lib/flare.ts#cutAddressQueries, which has
+ * the full rationale: an address in a message or a stack loses its query and
+ * fragment, and a stack frame keeps its `:line:column`. Ingest cuts them again.
+ */
+const ADDRESS = /(:\/\/[^\s?#"]*|\/[\w.~%@:&=,+/-]*)([?#](?:["'`](?![\s,}\])]|$)|[^\s"'`])*)?/g;
+// V8's `at ...`, Safari's and Firefox's `fn@https://...`, and a bare location.
+const FRAME_LINE = /^\s*at\s|@[a-zA-Z][\w+.-]{0,30}:\/\/|^\s*\S+$/;
+// React's fixed labels for which kind of hydration mismatch #418 was, never page data.
+const REACT_LABEL = /^\?args\[\]=(?:text|HTML)&args\[\]=$/;
+
+export function cutAddressQueries(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => {
+      const isFrame = FRAME_LINE.test(line);
+      return line.replace(ADDRESS, (match: string, address: string, query?: string) => {
+        if (!query || query.length === 1 || REACT_LABEL.test(query)) return match;
+        const end = /(:\d{1,9}:\d{1,9})?([)\]},.;:!]{0,4})$/.exec(query);
+        return address + ((isFrame && end?.[1]) || "") + (end?.[2] ?? "");
+      });
+    })
+    .join("\n");
+}
+
+/**
  * The diagnosis an error carries on itself: a plain-object `params` and up to
  * three links of its `cause` chain (name and message only, never a cause's
  * stack). Ported from flare/reporters/next/lib/flare.ts#errorDetail, which has
@@ -88,7 +113,7 @@ export function errorDetail(error: Error): Record<string, unknown> {
   let cause: unknown = (error as Error & { cause?: unknown }).cause;
   while (cause instanceof Error && chain.length < 3 && !seen.has(cause)) {
     seen.add(cause);
-    chain.push({ name: cause.name || "Error", message: cause.message || "" });
+    chain.push({ name: cause.name || "Error", message: cutAddressQueries(cause.message || "") });
     cause = (cause as Error & { cause?: unknown }).cause;
   }
   if (chain.length > 0) detail._cause = chain;
@@ -124,8 +149,8 @@ export function buildPayload(err: unknown, context: Record<string, unknown> = {}
   return {
     kind: (typeof kind === "string" ? kind : "server") as FlareKind,
     name: error.name || "Error",
-    message: error.message || "Unknown error",
-    stack: typeof error.stack === "string" ? error.stack : null,
+    message: cutAddressQueries(error.message || "") || "Unknown error",
+    stack: typeof error.stack === "string" ? cutAddressQueries(error.stack) : null,
     url: typeof url === "string" ? url : null,
     release: RELEASE,
     environment: "production",
