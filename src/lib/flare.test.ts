@@ -170,6 +170,12 @@ describe("an address in a report carries no query", () => {
     expect(p.context).toEqual({ _cause: [{ name: "Error", message: `GET ${page} 500` }] });
   });
 
+  it("keeps going past a quote that did not open the address", () => {
+    expect(cutAddressQueries("Failed to load /add?title=(girls')%20knee twice")).toBe("Failed to load /add twice");
+    expect(cutAddressQueries("fetch('/add?title=(girls')%20knee') failed")).toBe("fetch('/add') failed");
+    expect(cutAddressQueries("    at https://app.test/add?title=run%20`x`,%20knee:12:5")).toBe("    at https://app.test/add:12:5");
+  });
+
   it("leaves a message with no address query alone", () => {
     for (const m of ["evaluating 'e.foo?.bar'", "Is it at /settings? Try again", "visit https://react.dev/errors/418?args[]=text&args[]= for more"]) {
       expect(cutAddressQueries(m)).toBe(m);

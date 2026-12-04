@@ -71,7 +71,8 @@ export type FlarePayload = {
  * the full rationale: an address in a message or a stack loses its query and
  * fragment, and a stack frame keeps its `:line:column`. Ingest cuts them again.
  */
-const ADDRESS = /(:\/\/[^\s?#"]*|\/[\w.~%@:&=,+/-]*)([?#](?:["'`](?![\s,}\])]|$)|[^\s"'`])*)?/g;
+const ADDRESS =
+  /((['`]?)(?:[a-zA-Z][\w+.-]{0,30}(?=:\/\/))?(?::\/\/[^\s?#"]*|\/[\w.~%@:&=,+/-]*))((?:[?#](?:[^\s"]|"(?![\s,}\])]|$))*(?=\2(?:[\s"',}\])]|$)))|[?#](?:[^\s"]|"(?![\s,}\])]|$))*)?/g;
 // V8's `at ...`, Safari's and Firefox's `fn@https://...`, and a bare location.
 const FRAME_LINE = /^\s*at\s|@[a-zA-Z][\w+.-]{0,30}:\/\/|^\s*\S+$/;
 // React's fixed labels for which kind of hydration mismatch #418 was, never page data.
@@ -82,7 +83,7 @@ export function cutAddressQueries(text: string): string {
     .split("\n")
     .map((line) => {
       const isFrame = FRAME_LINE.test(line);
-      return line.replace(ADDRESS, (match: string, address: string, query?: string) => {
+      return line.replace(ADDRESS, (match: string, address: string, _open: string, query?: string) => {
         if (!query || query.length === 1 || REACT_LABEL.test(query)) return match;
         const end = /(:\d{1,9}:\d{1,9})?([)\]},.;:!]{0,4})$/.exec(query);
         return address + ((isFrame && end?.[1]) || "") + (end?.[2] ?? "");
