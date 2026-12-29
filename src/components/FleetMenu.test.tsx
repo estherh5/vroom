@@ -148,6 +148,47 @@ describe("FleetMenu", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(trigger);
   });
+  it("Escape and the trigger leave the menu open while Sign out is busy, so a failure is seen", async () => {
+    let fail!: (e: Error) => void;
+    const action = () => new Promise<void>((_, reject) => { fail = reject; });
+    render(<FleetMenu {...base} signOutAction={action} user={{ email: "e@x.co" }} />);
+    const trigger = screen.getByRole("button", { name: /apps and account/i });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeTruthy();
+    fireEvent.click(trigger);
+    expect(screen.queryByRole("dialog")).toBeTruthy();
+    await act(async () => { fail(new Error("offline")); });
+    expect(screen.getByRole("alert").textContent).toMatch(/couldn’t sign out/i);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  it("Sign out is announced from a status line that was there before the press", () => {
+    render(<FleetMenu {...base} signOutAction={() => new Promise<void>(() => {})} user={{ email: "e@x.co" }} />);
+    fireEvent.click(screen.getByRole("button", { name: /apps and account/i }));
+    const status = screen.getByRole("status");
+    expect(status.textContent).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(screen.getByRole("status")).toBe(status);
+    expect(status.textContent).toBe("Signing out…");
+  });
+  it("signOutWaiting: the row says Sign out, silently, until the person has chosen", () => {
+    const props = { ...base, signOutAction: () => new Promise<void>(() => {}), user: { email: "e@x.co" } };
+    const { rerender } = render(<FleetMenu {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: /apps and account/i }));
+    const row = screen.getByRole("button", { name: "Sign out" });
+    fireEvent.click(row);
+    rerender(<FleetMenu {...props} signOutWaiting />);
+    expect(row.textContent).toBe("Sign out");
+    expect(row.querySelector(".fleet-spinner")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeTruthy();
+    rerender(<FleetMenu {...props} signOutWaiting={false} />);
+    expect(row.textContent).toBe("Signing out…");
+    expect(screen.getByRole("status").textContent).toBe("Signing out…");
+  });
   it("a failed Sign out keeps the menu open with an alert and a retryable row", async () => {
     let calls = 0;
     const action = async () => { calls++; throw new Error("offline"); };

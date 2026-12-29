@@ -17,6 +17,9 @@ type Props = {
   statsHref: string | null;
   signInHref: string | null;
   signOutAction: (() => void | Promise<void>) | null;
+  // True while the action is asking the person something first (passage's unsent-work
+  // dialog): nothing is signing out yet, so the row doesn't say so
+  signOutWaiting?: boolean;
   placement: "down-end" | "up-start";
   // The app's own icon-button class, so the trigger presses, borders and hovers like its
   // neighbors; the kit's .fleet-trigger look is a zero-specificity fallback beneath it
@@ -25,7 +28,12 @@ type Props = {
 
 const FOCUSABLE = "a[href],button:not([disabled])";
 
-export function FleetMenu({ apps, user, settingsHref, settingsLabel = "Settings", statsHref, signInHref, signOutAction, placement, triggerClassName }: Props) {
+// Read by a screen reader, seen by nobody
+const UNSEEN: CSSProperties = {
+  position: "absolute", width: 1, height: 1, margin: -1, padding: 0, overflow: "hidden", clipPath: "inset(50%)", whiteSpace: "nowrap",
+};
+
+export function FleetMenu({ apps, user, settingsHref, settingsLabel = "Settings", statsHref, signInHref, signOutAction, signOutWaiting = false, placement, triggerClassName }: Props) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<CSSProperties>({});
   const [signingOut, setSigningOut] = useState(false);
@@ -42,6 +50,7 @@ export function FleetMenu({ apps, user, settingsHref, settingsLabel = "Settings"
   }
 
   function toggle() {
+    if (signingOutRef.current) return;
     const r = triggerRef.current?.getBoundingClientRect();
     if (r && !open) {
       // clientWidth/Height, not innerWidth/Height: a fixed panel's offsets are
@@ -57,7 +66,8 @@ export function FleetMenu({ apps, user, settingsHref, settingsLabel = "Settings"
   }
 
   // The row stays mounted and reads "Signing out…" until the action lands; a redirect
-  // replaces the page, a resolve closes the menu, a rejection keeps it open with an alert
+  // replaces the page, a resolve closes the menu, a rejection keeps it open with an alert.
+  // Nothing else closes it meanwhile, or that alert would have nowhere to show
   async function signOut() {
     if (!signOutAction || signingOutRef.current) return;
     signingOutRef.current = true;
@@ -78,7 +88,10 @@ export function FleetMenu({ apps, user, settingsHref, settingsLabel = "Settings"
     if (!open) return;
     panelRef.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") return close();
+      if (e.key === "Escape") {
+        if (!signingOutRef.current) close();
+        return;
+      }
       if (e.key !== "Tab" || !panelRef.current) return;
       const items = [...panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
       const first = items[0];
@@ -106,6 +119,7 @@ export function FleetMenu({ apps, user, settingsHref, settingsLabel = "Settings"
   }, [open]);
 
   const who = user?.email.trim() || null;
+  const saysSigningOut = signingOut && !signOutWaiting;
 
   return (
     <>
@@ -139,7 +153,7 @@ export function FleetMenu({ apps, user, settingsHref, settingsLabel = "Settings"
                 {statsHref && <a href={statsHref} className="fleet-row">Stats</a>}
                 {user && signOutAction && (
                   <button type="button" className="fleet-row" aria-disabled={signingOut || undefined} onClick={() => void signOut()}>
-                    {signingOut ? <><span className="fleet-spinner" aria-hidden="true" />Signing out…</> : "Sign out"}
+                    {saysSigningOut ? <><span className="fleet-spinner" aria-hidden="true" />Signing out…</> : "Sign out"}
                   </button>
                 )}
                 {signOutFailed && <p role="alert" className="fleet-alert">Couldn’t sign out. Check your connection and try again.</p>}
@@ -157,6 +171,8 @@ export function FleetMenu({ apps, user, settingsHref, settingsLabel = "Settings"
                 </li>
               ))}
             </ul>
+            {/* Mounted before it has anything to say: a live region added with its text is often not read */}
+            <p role="status" style={UNSEEN}>{saysSigningOut ? "Signing out…" : ""}</p>
           </div>
         </>,
         document.body,
