@@ -26,6 +26,8 @@ Committed doc, not scratch. Kept current by hand as work ships.
 
 ## Next
 
+- [from 2027-01-26] **Upgrade typescript to 7.** Held on 5.7: lint runs on `typescript-eslint`, which does not support TS 7. Rechecked 2026-12-29: still blocked (`typescript-eslint` 8.79.0 peers `typescript <6.1.0`). Once `npm view typescript-eslint peerDependencies.typescript` admits 7, bump `package.json`, then run lint and `tsc`. **Model: Sonnet 5.6, medium effort.** Two majors, so type errors are likely.
+
 ## Declined
 
 - **2026-10 — Sign-in, saved bookings and /stats.** Every search result comes from the deterministic demo rental provider, so a per-user history and stats page would chart sample cars, not real rentals. Not worth a ring sign-in (vroom is a Vite SPA on Netlify and vroom_api is Flask, so neither can mint the Auth.js cookie), a `user_email` column on `booking`, and invitations. Bookings are still stored in vroom_api's `booking` table, just not per user.
