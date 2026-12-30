@@ -33,6 +33,12 @@ const UNSEEN: CSSProperties = {
   position: "absolute", width: 1, height: 1, margin: -1, padding: 0, overflow: "hidden", clipPath: "inset(50%)", whiteSpace: "nowrap",
 };
 
+// Next rejects the promise of an action that ends in redirect(), before it draws the new
+// page. Read by its digest, as the kit imports nothing from Next
+function isRedirect(err: unknown) {
+  return String((err as { digest?: unknown } | null)?.digest).startsWith("NEXT_REDIRECT;");
+}
+
 export function FleetMenu({ apps, user, settingsHref, settingsLabel = "Settings", statsHref, signInHref, signOutAction, signOutWaiting = false, placement, triggerClassName }: Props) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<CSSProperties>({});
@@ -40,6 +46,16 @@ export function FleetMenu({ apps, user, settingsHref, settingsLabel = "Settings"
   const [signOutFailed, setSignOutFailed] = useState(false);
   // Read by the document listeners, which are bound once per open
   const signingOutRef = useRef(false);
+  // Signed out by an action that redirected, the new page not drawn yet; holds who it was
+  const [leaving, setLeaving] = useState<{ email: string | null } | null>(null);
+  // A header that stays mounted across the redirect has no new page to take its menu away:
+  // it goes once the header is drawn for somebody else, or nobody
+  const [sweeps, setSweeps] = useState(0);
+  if (leaving && leaving.email !== (user?.email ?? null)) {
+    setLeaving(null);
+    setOpen(false);
+    if (open) setSweeps(sweeps + 1);
+  }
   const panelId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -61,38 +77,54 @@ export function FleetMenu({ apps, user, settingsHref, settingsLabel = "Settings"
         ? { bottom: vh - r.top + 8, left: Math.max(16, r.left), maxBlockSize: Math.max(160, Math.min(640, r.top - 24)) }
         : { top: r.bottom + 8, right: Math.max(16, vw - r.right), maxBlockSize: Math.max(160, Math.min(640, vh - r.bottom - 24)) });
     }
-    if (!open) setSignOutFailed(false);
+    if (!open) {
+      setSignOutFailed(false);
+      setLeaving(null);
+    }
     setOpen((o) => !o);
   }
 
-  // The row stays mounted and reads "Signing out…" until the action lands; a redirect
-  // replaces the page, a resolve closes the menu, a rejection keeps it open with an alert.
-  // Nothing else closes it meanwhile, or that alert would have nowhere to show
+  // The row stays mounted and reads "Signing out…" until the action lands; a resolve closes
+  // the menu, a rejection keeps it open with an alert. Nothing else closes it meanwhile, or
+  // that alert would have nowhere to show. A redirect arrives as a rejection too: it worked,
+  // so the row goes on reading "Signing out…" until the new page, and the menu may be closed
   async function signOut() {
-    if (!signOutAction || signingOutRef.current) return;
+    if (!signOutAction || signingOutRef.current || leaving) return;
     signingOutRef.current = true;
     setSigningOut(true);
     setSignOutFailed(false);
     try {
       await signOutAction();
       close();
-    } catch {
-      setSignOutFailed(true);
+    } catch (err) {
+      if (isRedirect(err)) setLeaving({ email: user?.email ?? null });
+      else setSignOutFailed(true);
     } finally {
       signingOutRef.current = false;
       setSigningOut(false);
     }
   }
 
+  // The menu went with the focus in it; a new page that took the focus itself keeps it
+  useEffect(() => {
+    if (sweeps && document.activeElement === document.body) triggerRef.current?.focus();
+  }, [sweeps]);
+
   useEffect(() => {
     if (!open) return;
     panelRef.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+    // A scroll closes the menu only after a wheel, a finger or a key: a reload puts the old
+    // position back when its late content arrives, which can be after the menu was opened.
+    // (A drag of the page's scrollbar is a press outside, which closes it already)
+    let byHand = false;
+    function onHand() { byHand = true; }
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         if (!signingOutRef.current) close();
         return;
       }
-      if (e.key !== "Tab" || !panelRef.current) return;
+      if (e.key !== "Tab") return onHand();
+      if (!panelRef.current) return;
       const items = [...panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
       const first = items[0];
       const last = items[items.length - 1];
@@ -106,20 +138,26 @@ export function FleetMenu({ apps, user, settingsHref, settingsLabel = "Settings"
       close();
     }
     function onResize() { if (!signingOutRef.current) setOpen(false); }
+    function onScroll() { if (byHand) onResize(); }
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onDown);
     window.addEventListener("resize", onResize);
-    window.addEventListener("scroll", onResize, { passive: true });
+    window.addEventListener("wheel", onHand, { passive: true });
+    window.addEventListener("touchmove", onHand, { passive: true });
+    window.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("pointerdown", onDown);
       window.removeEventListener("resize", onResize);
-      window.removeEventListener("scroll", onResize);
+      window.removeEventListener("wheel", onHand);
+      window.removeEventListener("touchmove", onHand);
+      window.removeEventListener("scroll", onScroll);
     };
   }, [open]);
 
   const who = user?.email.trim() || null;
-  const saysSigningOut = signingOut && !signOutWaiting;
+  const busy = signingOut || leaving !== null;
+  const saysSigningOut = busy && !signOutWaiting;
 
   return (
     <>
@@ -152,7 +190,7 @@ export function FleetMenu({ apps, user, settingsHref, settingsLabel = "Settings"
                 {user && settingsHref && <a href={settingsHref} className="fleet-row">{settingsLabel}</a>}
                 {statsHref && <a href={statsHref} className="fleet-row">Stats</a>}
                 {user && signOutAction && (
-                  <button type="button" className="fleet-row" aria-disabled={signingOut || undefined} onClick={() => void signOut()}>
+                  <button type="button" className="fleet-row" aria-disabled={busy || undefined} onClick={() => void signOut()}>
                     {saysSigningOut ? <><span className="fleet-spinner" aria-hidden="true" />Signing out…</> : "Sign out"}
                   </button>
                 )}

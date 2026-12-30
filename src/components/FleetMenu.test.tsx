@@ -75,12 +75,25 @@ describe("FleetMenu", () => {
     fireEvent.click(screen.getByRole("button", { name: /apps and sign in/i }));
     expect(container.contains(screen.getByRole("dialog"))).toBe(false);
   });
-  it("closes when the page scrolls", () => {
+  it.each([
+    ["wheel", () => fireEvent.wheel(document.body)],
+    ["touch", () => fireEvent.touchMove(document.body)],
+    ["key", () => fireEvent.keyDown(document.body, { key: "PageDown" })],
+  ])("closes when the person scrolls the page by %s", (_, byHand) => {
     render(<FleetMenu {...base} user={null} />);
     fireEvent.click(screen.getByRole("button", { name: /apps and sign in/i }));
+    byHand();
     expect(screen.getByRole("dialog")).toBeTruthy();
     fireEvent.scroll(window);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  it("stays open on a scroll nobody made: a reload putting the old position back", () => {
+    render(<FleetMenu {...base} user={null} />);
+    const trigger = screen.getByRole("button", { name: /apps and sign in/i });
+    fireEvent.wheel(document.body); // before the menu opened: not about it
+    fireEvent.click(trigger);
+    fireEvent.scroll(window);
+    expect(screen.getByRole("dialog")).toBeTruthy();
   });
   const rowTexts = () =>
     [...document.querySelectorAll(".fleet-account .fleet-row")].map((n) => n.textContent);
@@ -205,6 +218,48 @@ describe("FleetMenu", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     fireEvent.click(trigger);
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+  // Next rejects the promise of an action that redirects, before the new page is drawn
+  const redirected = () => Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;push;/login;307;" });
+  it("a redirect is no failure: the row reads Signing out… until the new page, and no alert is ever drawn", async () => {
+    let calls = 0;
+    const action = async () => { calls++; throw redirected(); };
+    render(<FleetMenu {...base} signOutAction={action} user={{ email: "e@x.co" }} />);
+    fireEvent.click(screen.getByRole("button", { name: /apps and account/i }));
+    const row = screen.getByRole("button", { name: "Sign out" });
+    await act(async () => { fireEvent.click(row); });
+    expect(row.textContent).toBe("Signing out…");
+    expect(row.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByRole("status").textContent).toBe("Signing out…");
+    expect(screen.queryByRole("alert")).toBeNull();
+    await act(async () => { fireEvent.click(row); });
+    expect(calls).toBe(1);
+  });
+  it("a header that outlives the redirect closes its menu once it is drawn for nobody", async () => {
+    const action = async () => { throw redirected(); };
+    const { rerender } = render(<FleetMenu {...base} signOutAction={action} user={{ email: "e@x.co" }} />);
+    const trigger = screen.getByRole("button", { name: /apps and account/i });
+    fireEvent.click(trigger);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Sign out" })); });
+    rerender(<FleetMenu {...base} signOutAction={action} user={null} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    // The same person signs in again under the same header: their old menu stays gone
+    rerender(<FleetMenu {...base} signOutAction={action} user={{ email: "e@x.co" }} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(trigger);
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+  it("after a redirect the person can still close the menu, and it opens afresh", async () => {
+    const action = async () => { throw redirected(); };
+    render(<FleetMenu {...base} signOutAction={action} user={{ email: "e@x.co" }} />);
+    const trigger = screen.getByRole("button", { name: /apps and account/i });
+    fireEvent.click(trigger);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Sign out" })); });
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(trigger);
+    expect(screen.getByRole("button", { name: "Sign out" }).getAttribute("aria-disabled")).toBeNull();
   });
   it("a short window caps the popover height to the room below the trigger", () => {
     Object.defineProperty(window, "innerHeight", { configurable: true, value: 420 });
